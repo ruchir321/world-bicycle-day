@@ -1,0 +1,640 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Toronto on Two Wheels — A Data Story for World Bicycle Day</title>
+  <meta name="description" content="Explore Toronto's cycling growth, infrastructure gaps, and bicycle thefts using live data from the Toronto Open Data Portal. An interactive report for World Bicycle Day.">
+  
+  <!-- CSS Stylesheets -->
+  <link rel="stylesheet" href="css/styles.css">
+  
+  <!-- Leaflet Maps CSS -->
+  <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" integrity="sha256-p4NxAoJBhIIN+hmNHrzRCf9tD/miZyoHS5obTRR9BMY=" crossorigin="">
+  <link rel="stylesheet" href="https://unpkg.com/leaflet.markercluster@1.4.1/dist/MarkerCluster.css">
+  <link rel="stylesheet" href="https://unpkg.com/leaflet.markercluster@1.4.1/dist/MarkerCluster.Default.css">
+  
+  <!-- Preconnect Google Fonts -->
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+</head>
+<body>
+
+  <!-- Loading Overlay -->
+  <div id="loading-overlay">
+    <div class="spinner"></div>
+    <h2 style="color: #ffffff; margin-bottom: 0.5rem;">Toronto on Two Wheels</h2>
+    <p id="loading-status">Connecting to Toronto Open Data Portal...</p>
+  </div>
+
+  <!-- Sticky Header Navigation -->
+  <header>
+    <div class="container nav-container">
+      <a href="#" class="logo">
+        🚲 <span>Toronto</span> on Two Wheels
+      </a>
+      <nav>
+        <ul>
+          <li><a href="#hero">Why We Ride</a></li>
+          <li><a href="#bikeshare">Bike Share</a></li>
+          <li><a href="#infrastructure">Infrastructure</a></li>
+          <li><a href="#thefts">Theft Risk</a></li>
+          <li><a href="#summary">Report Card</a></li>
+          <li><a href="#sources">Sources</a></li>
+        </ul>
+      </nav>
+    </div>
+  </header>
+
+  <!-- Persistent Floating Sources Badge -->
+  <div class="sources-indicator" id="floating-status">
+    <span class="indicator-dot"></span>
+    <span>Live: Toronto Open Data API</span>
+  </div>
+
+  <!-- MAIN CONTENT -->
+  <main>
+    
+    <!-- ACT 1: Hero & Storytelling Opening -->
+    <section id="hero">
+      <div class="container">
+        <div class="hero-badge">World Bicycle Day — June 3, 2026</div>
+        <h1>Toronto on Two Wheels</h1>
+        <p class="lead">A civic journalism investigation into Toronto's cycling boom, infrastructure gaps, and the safety challenges facing urban riders.</p>
+        <p style="color: rgba(255,255,255,0.8); max-width: 700px; margin-bottom: 2rem;">
+          Today is <b>World Bicycle Day</b>, a global celebration of the humble bicycle as an affordable, sustainable, and healthy mode of transport. 
+          Here in Toronto, cycling has transitioned from a niche recreation to a critical pillar of transit. But are the city's infrastructure and security keeping pace with the boom? 
+          We dive into the raw, official numbers to find out.
+        </p>
+        
+        <!-- Animated Counter Cards -->
+        <div class="grid grid-3" style="margin-bottom: 2.5rem;">
+          <div class="card card-dark stat-card">
+            <span class="stat-value" id="hero-bikeshare-count">0</span>
+            <span class="stat-label">Annual Bike Share Trips <sup class="citation"><a href="#sources">[1]</a></sup></span>
+          </div>
+          <div class="card card-dark stat-card">
+            <span class="stat-value" id="hero-parking-count">0</span>
+            <span class="stat-label">Public Bike Racks/Rings <sup class="citation"><a href="#sources">[2]</a></sup></span>
+          </div>
+          <div class="card card-dark stat-card">
+            <span class="stat-value" id="hero-thefts-count">0</span>
+            <span class="stat-label">Bicycle Thefts Since 2014 <sup class="citation"><a href="#sources">[3]</a></sup></span>
+          </div>
+        </div>
+
+        <details class="collapsible-container">
+          <summary>About World Bicycle Day & UN Significance</summary>
+          <p>
+            Declared by the UN General Assembly in 2018, World Bicycle Day recognizes the uniqueness, longevity, and versatility of the bicycle, which has been in use for two centuries. 
+            It is a simple, affordable, reliable, clean, and environmentally fit sustainable means of transportation, fostering environmental stewardship and health.
+          </p>
+          <p>
+            The UN encourages Member States to improve road safety and integrate the bicycle into sustainable mobility planning to safeguard pedestrian and cyclist safety, reduce traffic congestion, and combat climate change.
+          </p>
+        </details>
+        
+        <div style="margin-top: 1.5rem; font-size: 0.8rem; color: rgba(255,255,255,0.6);">
+          *Data loaded live from Toronto Open Data Portal. Last fetched: <span id="data-freshness-timestamp">Loading...</span>
+        </div>
+      </div>
+    </section>
+
+    <!-- ACT 2: Bike Share Growth Dashboard -->
+    <section id="bikeshare" class="animate-on-scroll">
+      <div class="container">
+        <h2>Act 2: The Boom — Bike Share Expansion</h2>
+        <p class="lead">
+          Bike Share Toronto has seen explosive ridership, growing from a downtown pilot to a city-wide transit network. 
+          Below, we plot the historical annual ridership alongside a 3-year statistical projection to see if the city's growth trajectory is sustainable.
+        </p>
+
+        <div class="grid grid-2-1" style="margin-bottom: 3rem;">
+          <div class="card">
+            <h3 style="margin-bottom: 1.5rem;">Historical Ridership & 3-Year ML Trend Forecast</h3>
+            <div class="chart-wrapper">
+              <canvas id="ridership-growth-chart"></canvas>
+            </div>
+            <div style="margin-top: 1rem; font-size: 0.8rem; color: var(--text-light);">
+              <b>Methodology:</b> Historical values (2015–2025) are compiled from official TPA annual summaries. 
+              The projected line (2026–2028) uses <i>Holt's Linear Exponential Smoothing</i> with an 80% confidence interval band. 
+              Actual results depend on weather patterns, pricing models, and lane network expansion.
+            </div>
+          </div>
+          
+          <div class="grid grid-1" style="height: fit-content; gap: 1rem;">
+            <div class="card card-dark stat-card" style="padding: 1.5rem;">
+              <span class="stat-value" style="font-size: 2.2rem; color: var(--accent-green);">1.51 Million</span>
+              <span class="stat-label" style="font-size: 0.75rem;">E-Bike Trips in 2025</span>
+              <p style="margin: 0.5rem 0 0 0; font-size: 0.85rem; color: rgba(255,255,255,0.8); text-align: center;">
+                E-bikes are ridden <b>2.5× more</b> frequently than standard pedal bikes.
+              </p>
+            </div>
+            
+            <div class="card card-dark stat-card" style="padding: 1.5rem;">
+              <span class="stat-value" style="font-size: 2.2rem; color: var(--accent-green);">+40%</span>
+              <span class="stat-label" style="font-size: 0.75rem;">Unique Riders Growth</span>
+              <p style="margin: 0.5rem 0 0 0; font-size: 0.85rem; color: rgba(255,255,255,0.8); text-align: center;">
+                373,000 unique cyclists used the system in 2025, including 231,000 first-timers.
+              </p>
+            </div>
+
+            <div class="card card-dark stat-card" style="padding: 1.5rem;">
+              <span class="stat-value" style="font-size: 2.2rem; color: var(--accent-green);">$17.1M</span>
+              <span class="stat-label" style="font-size: 0.75rem;">Annual TPA Revenue</span>
+              <p style="margin: 0.5rem 0 0 0; font-size: 0.85rem; color: rgba(255,255,255,0.8); text-align: center;">
+                Revenue grew 15% vs plan, rendering the system self-sustaining for operations.
+              </p>
+            </div>
+          </div>
+        </div>
+
+        <div class="card">
+          <h3 style="margin-bottom: 1rem;">Real-time Bike Share Coverage Map</h3>
+          <p style="margin-bottom: 1.5rem;">
+            Explore the current system distribution. This map loads real-time station metadata directly from the Bike Share GBFS feed. 
+            Markers are clustered and color-coded based on live bike availability.
+          </p>
+          <div class="map-container" id="bikeshare-stations-map"></div>
+          <div style="margin-top: 1rem; display: flex; gap: 1.5rem; font-size: 0.85rem; font-weight: 500;">
+            <div style="display: flex; align-items: center; gap: 0.5rem;">
+              <span style="display:inline-block; width:12px; height:12px; border-radius:50%; background-color:#00a651; border:1px solid white;"></span>
+              <span>Good Availability (>5 bikes)</span>
+            </div>
+            <div style="display: flex; align-items: center; gap: 0.5rem;">
+              <span style="display:inline-block; width:12px; height:12px; border-radius:50%; background-color:#f5a623; border:1px solid white;"></span>
+              <span>Low Availability (1-5 bikes)</span>
+            </div>
+            <div style="display: flex; align-items: center; gap: 0.5rem;">
+              <span style="display:inline-block; width:12px; height:12px; border-radius:50%; background-color:#d63031; border:1px solid white;"></span>
+              <span>Empty / Out of Service</span>
+            </div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- ACT 3: Infrastructure Map & Gap Analysis -->
+    <section id="infrastructure" class="animate-on-scroll">
+      <div class="container">
+        <h2>Act 3: The Network — Infrastructure Gaps</h2>
+        <p class="lead">
+          While Bike Share is booming, parking and lane network infrastructure are not distributed equally. 
+          We cross-reference 17,137 public bike parking rings with historical bicycle thefts per ward to construct an 
+          <b>Infrastructure Gap Score</b>, highlighting wards that require urgent security investments.
+        </p>
+
+        <div class="grid grid-2" style="margin-bottom: 3rem;">
+          <div class="card">
+            <h3>Infrastructure Distribution Index</h3>
+            <p>
+              Wards with the most vs. least bike parking infrastructure. Wards 10 and 13 (Downtown, Waterfront) dominate, 
+              leaving suburban and outer wards with extremely sparse public lockup spots.
+            </p>
+            <div class="chart-wrapper">
+              <canvas id="parking-ward-chart"></canvas>
+            </div>
+          </div>
+          
+          <div class="card">
+            <h3>Infrastructure Allocation Gap Index (ML Gap Score)</h3>
+            <p>
+              This index divides total historical bicycle thefts by available parking racks per ward. 
+              A <b>negative score (red)</b> reveals an infrastructure gap (high theft relative to secure lockups). 
+              A <b>positive score (green)</b> indicates well-secured areas.
+            </p>
+            <div class="chart-wrapper">
+              <canvas id="infra-gap-chart"></canvas>
+            </div>
+          </div>
+        </div>
+
+        <div class="grid grid-3" style="margin-bottom: 3rem;">
+          <div class="card stat-card">
+            <span class="stat-value" id="infra-stat-total">0</span>
+            <span class="stat-label">Total Public Racks/Rings</span>
+          </div>
+          <div class="card stat-card">
+            <span class="stat-value" id="infra-stat-max-ward" style="font-size: 1.4rem; height: 3.2rem; display: flex; align-items: center;">Loading...</span>
+            <span class="stat-label" id="infra-stat-max-val">0</span>
+            <span class="stat-label" style="font-size: 0.65rem; color: var(--text-light); margin-top: 0.25rem;">Highest Parking Ward</span>
+          </div>
+          <div class="card stat-card">
+            <span class="stat-value" id="infra-stat-min-ward" style="font-size: 1.4rem; height: 3.2rem; display: flex; align-items: center;">Loading...</span>
+            <span class="stat-label" id="infra-stat-min-val">0</span>
+            <span class="stat-label" style="font-size: 0.65rem; color: var(--text-light); margin-top: 0.25rem;">Lowest Parking Ward</span>
+          </div>
+        </div>
+
+        <div class="card">
+          <h3>Bike Parking & Ward Equity Map</h3>
+          <p style="margin-bottom: 1.5rem;">
+            Explore parking density. This map shows ward boundaries shaded by parking density (darker green = more racks). 
+            <b>Zoom in</b> to see individual rack locations and asset types (Ring vs. Rack).
+          </p>
+          
+          <div class="grid grid-1-2">
+            <div class="grid grid-1" style="height: fit-content; gap: 1rem;">
+              <div class="card" style="padding: 1.2rem; border-color: rgba(0, 166, 81, 0.2); background-color: rgba(0, 166, 81, 0.02);">
+                <h4 style="color: var(--accent-green); margin-bottom: 0.5rem;">Ward Equity Rule</h4>
+                <p style="font-size: 0.85rem; margin-bottom: 0;">
+                  Wards 10, 13, and 14 contain <b>over 50%</b> of all public locking rings in Toronto. 
+                  Suburban wards like Ward 23 (Rexdale) or Ward 25 (Scarborough-Rouge Park) have fewer than 100 public rings each, 
+                  undermining multi-modal transit connectivity outside the core.
+                </p>
+              </div>
+              <div class="card" style="padding: 1.2rem;">
+                <h4 style="margin-bottom: 0.5rem;">Asset Allocation</h4>
+                <div class="chart-wrapper" style="height: 150px;">
+                  <canvas id="parking-type-chart"></canvas>
+                </div>
+              </div>
+            </div>
+            
+            <div class="map-container" id="parking-locations-map"></div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- ACT 4: Theft Analysis & Risk Calculator -->
+    <section id="thefts" class="animate-on-scroll">
+      <div class="container">
+        <h2>Act 4: The Dark Side — Bicycle Theft Analysis</h2>
+        <p class="lead">
+          For many Torontonians, the barrier to cycling is not interest, but fear. Over 39,000 bikes have been stolen 
+          since 2014, and the recovery rate is shockingly low. We examine the spatial, temporal, and brand-based theft patterns.
+        </p>
+
+        <!-- Stats grid -->
+        <div class="grid grid-3" style="margin-bottom: 3rem;">
+          <div class="card stat-card" style="border-left: 4px solid var(--accent-red);">
+            <span class="stat-value" id="theft-stat-recovery-rate" style="color: var(--accent-red);">0.0%</span>
+            <span class="stat-label">Bikes Recovered by Police</span>
+            <span style="font-size: 0.75rem; color: var(--text-light); margin-top: 0.5rem;">
+              <span id="theft-stat-recovered-count">0</span> recovered out of <span id="theft-stat-stolen-count">0</span> thefts
+            </span>
+          </div>
+          
+          <div class="card stat-card" style="border-left: 4px solid var(--accent-amber);">
+            <span class="stat-value" style="color: var(--accent-amber);">12 PM - 6 PM</span>
+            <span class="stat-label">Peak Hours of Theft</span>
+            <span style="font-size: 0.75rem; color: var(--text-light); margin-top: 0.5rem;">
+              Over 45% of thefts occur in this afternoon window.
+            </span>
+          </div>
+
+          <div class="card stat-card" style="border-left: 4px solid var(--primary-color);">
+            <span class="stat-value" style="color: var(--primary-color);">Apartment/Outside</span>
+            <span class="stat-label">Top Incident Locations</span>
+            <span style="font-size: 0.75rem; color: var(--text-light); margin-top: 0.5rem;">
+              Residential structures and outside racks represent 82% of incidents.
+            </span>
+          </div>
+        </div>
+
+        <!-- 4 Theft Charts -->
+        <div class="grid grid-2" style="margin-bottom: 3rem;">
+          <div class="card">
+            <h3>Bicycle Thefts by Year</h3>
+            <p>Annual reported thefts show a steady rise, peaking during the 2020 bike boom, followed by a slight correction.</p>
+            <div class="chart-wrapper">
+              <canvas id="theft-year-chart"></canvas>
+            </div>
+          </div>
+          <div class="card">
+            <h3>Thefts by Hour of Day</h3>
+            <p>Polar representation of thefts. The afternoon commute and lunch hours show peak risk density.</p>
+            <div class="chart-wrapper">
+              <canvas id="theft-hour-chart"></canvas>
+            </div>
+          </div>
+          <div class="card">
+            <h3>Thefts by Premises Type</h3>
+            <p>Where are bikes stolen? Residential properties and apartments are high risk, contrary to popular belief.</p>
+            <div class="chart-wrapper">
+              <canvas id="theft-premises-chart"></canvas>
+            </div>
+          </div>
+          <div class="card">
+            <h3>Top 10 Stolen Bike Brands</h3>
+            <p>Common brands like Trek, Giant, and Specialized are targeted. Higher brand volume correlates to theft count.</p>
+            <div class="chart-wrapper">
+              <canvas id="theft-brand-chart"></canvas>
+            </div>
+          </div>
+        </div>
+
+        <!-- Interactive Bayesian Risk Calculator -->
+        <div class="grid grid-2" style="margin-bottom: 3rem;" id="risk-calculator">
+          <div class="card" style="border-top: 4px solid var(--accent-red);">
+            <h3>🤖 ML Feature: Theft Risk Calculator</h3>
+            <p style="margin-bottom: 1.5rem;">
+              This calculator computes a relative theft probability using a Naive Bayes model trained on the historical dataset. 
+              Select your parameters to estimate local risk and generate safety recommendations.
+            </p>
+            
+            <div class="calculator-form">
+              <div class="form-group">
+                <label for="calc-division">Police Division (Neighborhood Corridor)</label>
+                <select id="calc-division">
+                  <option value="D14">Loading...</option>
+                </select>
+              </div>
+              <div class="form-group">
+                <label for="calc-hour">Time of Day</label>
+                <select id="calc-hour">
+                  <option value="18">Loading...</option>
+                </select>
+              </div>
+              <div class="form-group">
+                <label for="calc-premises">Premises Type</label>
+                <select id="calc-premises">
+                  <option value="Outside">Loading...</option>
+                </select>
+              </div>
+            </div>
+          </div>
+
+          <div class="card" style="display: flex; flex-direction: column; justify-content: space-between;">
+            <div class="gauge-container">
+              <div class="gauge-label">Relative Risk Index</div>
+              <div class="gauge-score" id="risk-score-value">0/10</div>
+              <div class="gauge-bar-outer">
+                <div class="gauge-bar-inner" id="risk-gauge-fill"></div>
+              </div>
+              <div class="gauge-label" id="risk-score-text" style="color: var(--accent-green);">Low Risk</div>
+            </div>
+            
+            <div style="margin-top: 1.5rem;">
+              <h4 style="margin-bottom: 0.5rem; font-size: 1rem; color: var(--primary-color);">Recommended Actions:</h4>
+              <ul class="tips-list" id="risk-tips-list">
+                <li>Select parameters to load safety recommendations.</li>
+              </ul>
+            </div>
+            
+            <div style="font-size: 0.75rem; color: var(--text-light); margin-top: 1rem; border-top: 1px solid var(--border-color); padding-top: 0.5rem;">
+              <b>Methodology:</b> Score is the conditional frequency product normalized on a 1-10 logarithmic scale. 
+              High scores indicate that this combination of location, time, and premises has seen historically high theft density.
+            </div>
+          </div>
+        </div>
+
+        <!-- Hotspot Map & Anomaly List -->
+        <div class="card" style="margin-bottom: 3rem;">
+          <h3>Bicycle Theft Hotspots (2024–2025)</h3>
+          <p style="margin-bottom: 1.5rem;">
+            Explore the geo-spatial distribution of bike thefts. Only displaying thefts from the last two years (~8,000 points) to optimize browser rendering. 
+            Zoom in to view specific intersection-level clusters.
+          </p>
+          <div class="map-container" id="thefts-hotspot-map" style="margin-bottom: 2rem;"></div>
+          
+          <div style="font-size: 0.8rem; color: var(--text-light); margin-bottom: 1.5rem; border-left: 2px solid var(--accent-amber); padding-left: 0.75rem;">
+            <b>Privacy Notice:</b> Per Toronto Police Service policy, coordinates are offset to the nearest intersection or road centroid to preserve privacy. 
+            Specific home/business addresses are not identifiable.
+          </div>
+          
+          <h3>Statistical Trend Anomalies (Rolling Mean &sigma;-Outliers)</h3>
+          <p style="margin-bottom: 1rem;">
+            Using a rolling 12-month mean and standard deviation, our model flags months where reported thefts were statistically unusual (exceeding &plusmn;2&sigma;). 
+            This flags macro shifts in cycling behavior (like COVID lockdowns or supply chain shortages).
+          </p>
+          
+          <div class="table-wrapper">
+            <table>
+              <thead>
+                <tr>
+                  <th>Month</th>
+                  <th>Theft Count</th>
+                  <th>Statistical Deviation</th>
+                  <th>Contextual Analysis</th>
+                </tr>
+              </thead>
+              <tbody id="theft-anomalies-list">
+                <!-- Dynamically populated -->
+                <tr><td colspan="4" class="text-center">Loading anomaly list...</td></tr>
+              </tbody>
+            </table>
+          </div>
+        </div>
+
+      </div>
+    </section>
+
+    <!-- ACT 5: Summary Report Card & Call to Action -->
+    <section id="summary" class="animate-on-scroll">
+      <div class="container">
+        <h2>Act 5: The Road Ahead — Toronto Cycling Report Card</h2>
+        <p class="lead">
+          World Bicycle Day is an occasion to celebrate, but also to evaluate. Based on our data analysis, 
+          here is the transparency scorecard for cycling in Toronto.
+        </p>
+
+        <!-- Scorecard Grid -->
+        <div class="grid grid-4" style="margin-bottom: 3rem;">
+          <div class="card stat-card" style="border-top: 4px solid var(--accent-green);">
+            <div class="stat-value" style="color: var(--accent-green); font-size: 3.5rem;">A+</div>
+            <div class="stat-label">Ridership Growth</div>
+            <p style="font-size: 0.8rem; color: var(--text-light); margin-top: 0.5rem; text-align: center;">
+              CAGR of 29% since 2016. Bike Share is a runaway transit success.
+            </p>
+          </div>
+          <div class="card stat-card" style="border-top: 4px solid var(--accent-amber);">
+            <div class="stat-value" style="color: var(--accent-amber); font-size: 3.5rem;">B-</div>
+            <div class="stat-label">Infrastructure</div>
+            <p style="font-size: 0.8rem; color: var(--text-light); margin-top: 0.5rem; text-align: center;">
+              Core density is high, but stark outer-ward gaps exist. 100km planned by 2027.
+            </p>
+          </div>
+          <div class="card stat-card" style="border-top: 4px solid var(--accent-red);">
+            <div class="stat-value" style="color: var(--accent-red); font-size: 3.5rem;">F</div>
+            <div class="stat-label">Theft Prevention</div>
+            <p style="font-size: 0.8rem; color: var(--text-light); margin-top: 0.5rem; text-align: center;">
+              Recovery rate is less than 1%. Secure locking infrastructure is severely lacking.
+            </p>
+          </div>
+          <div class="card stat-card" style="border-top: 4px solid var(--accent-green);">
+            <div class="stat-value" style="color: var(--accent-green); font-size: 3.5rem;">B+</div>
+            <div class="stat-label">Sustainability</div>
+            <p style="font-size: 0.8rem; color: var(--text-light); margin-top: 0.5rem; text-align: center;">
+              1.5M e-bike trips offset carbon, but provincial highway expansions threaten growth.
+            </p>
+          </div>
+        </div>
+
+        <div class="card card-dark" style="padding: 2.5rem; background-color: var(--primary-color);">
+          <div class="grid grid-2-1">
+            <div>
+              <h3 style="color: #ffffff; margin-bottom: 1rem;">Celebrate Bike Month in Toronto!</h3>
+              <p style="color: rgba(255, 255, 255, 0.9);">
+                June is officially <b>Bike Month</b> in Toronto, starting with group commutes to City Hall, workshops, and community rides. 
+                Get involved with local organizations like <b>Cycle Toronto</b> to advocate for better infrastructure, protect lanes, and learn safe cycling practices.
+              </p>
+              <div style="display: flex; gap: 1rem; flex-wrap: wrap; margin-top: 1.5rem;">
+                <a href="https://bikemonth.ca" class="btn btn-accent" target="_blank" rel="noopener noreferrer">Visit bikemonth.ca 🔗</a>
+                <a href="https://www.cycleto.ca" class="btn btn-outline" style="border-color: #ffffff; color: #ffffff;" target="_blank" rel="noopener noreferrer">Support Cycle Toronto 🔗</a>
+              </div>
+            </div>
+            <div style="display: flex; align-items: center; justify-content: center; font-size: 6rem; opacity: 0.25;">
+              🚲
+            </div>
+          </div>
+        </div>
+
+      </div>
+    </section>
+
+    <!-- SOURCES & METHODOLOGY SECTION -->
+    <section id="sources" class="animate-on-scroll">
+      <div class="container">
+        <h2>Data Sources & Methodology</h2>
+        <p class="lead">
+          We believe in complete transparency. Below is the registry of datasets sourced from the 
+          <b>City of Toronto Open Data Portal</b> and used to power this project.
+        </p>
+
+        <div class="table-wrapper" style="margin-bottom: 2.5rem;">
+          <table>
+            <thead>
+              <tr>
+                <th>Dataset Name</th>
+                <th>Publisher</th>
+                <th>API Endpoint/ID</th>
+                <th>Record Count</th>
+                <th>Fetch Method</th>
+              </tr>
+            </thead>
+            <tbody>
+              <tr>
+                <td class="font-semibold"><a href="https://open.toronto.ca/dataset/bicycle-thefts/" target="_blank">Bicycle Thefts</a></td>
+                <td>Toronto Police Service</td>
+                <td>Resource: <code class="bg-gray-100 p-1">34e4206d-549e-4957-a0da-093d703a1c62</code></td>
+                <td><span id="meta-thefts-count">0</span> records</td>
+                <td>Live CKAN API (filtered fields)</td>
+              </tr>
+              <tr>
+                <td class="font-semibold"><a href="https://open.toronto.ca/dataset/street-furniture-bicycle-parking/" target="_blank">Street Furniture — Bicycle Parking</a></td>
+                <td>Transportation Services</td>
+                <td>Resource: <code class="bg-gray-100 p-1">e0700d94-0c4d-4058-9354-a4b397c0b249</code></td>
+                <td><span id="meta-parking-count">0</span> rings</td>
+                <td>Live CKAN API</td>
+              </tr>
+              <tr>
+                <td class="font-semibold"><a href="https://open.toronto.ca/dataset/bike-share-toronto/" target="_blank">Bike Share Stations</a></td>
+                <td>Toronto Parking Authority</td>
+                <td>GBFS: <code class="bg-gray-100 p-1">station_information</code></td>
+                <td><span id="meta-stations-count">0</span> stations</td>
+                <td>Live GBFS Feed</td>
+              </tr>
+              <tr>
+                <td class="font-semibold"><a href="https://open.toronto.ca/dataset/bike-share-toronto-ridership-data/" target="_blank">Bike Share Ridership Summary</a></td>
+                <td>Toronto Parking Authority</td>
+                <td>Local File: <code class="bg-gray-100 p-1">data/ridership-summary.json</code></td>
+                <td>11 years aggregated</td>
+                <td>Official TPA reviews</td>
+              </tr>
+              <tr>
+                <td class="font-semibold"><a href="https://open.toronto.ca/dataset/city-wards/" target="_blank">City Wards (25-Ward Model)</a></td>
+                <td>City Clerk's Office</td>
+                <td>Resource: <code class="bg-gray-100 p-1">737b29e0-8329-4260-b6af-21555ab24f28</code></td>
+                <td>25 boundaries</td>
+                <td>Static GeoJSON Fetch</td>
+              </tr>
+            </tbody>
+          </table>
+        </div>
+
+        <div class="card">
+          <h3>ML Model Disclaimers & Transparency</h3>
+          
+          <h4 style="margin-top: 1rem; margin-bottom: 0.5rem;">1. Ridership Forecasting</h4>
+          <p style="font-size: 0.9rem; color: var(--text-light);">
+            The projected ridership for 2026–2028 is computed using Holt's Linear Exponential Smoothing. 
+            This is a simple trend extrapolation based on historic 2015–2025 growth, and does not model causal factors like transit fares, weather, lane policy changes, or system expansions. 
+            The shaded band represents the 80% confidence interval of the statistical fit.
+          </p>
+
+          <h4 style="margin-top: 1rem; margin-bottom: 0.5rem;">2. Infrastructure Gap Index</h4>
+          <p style="font-size: 0.9rem; color: var(--text-light);">
+            The gap index correlates spatial theft coordinates (point-in-polygon ward joins) with parking rack counts. 
+            Wards with higher theft-to-parking ratios receive negative scores. 
+            Note that high ratios can indicate either a high crime rate, high bicycle volume, or a severe lack of lockups. 
+            This correlation is intended to identify capital priority areas, not direct causality.
+          </p>
+
+          <h4 style="margin-top: 1rem; margin-bottom: 0.5rem;">3. Theft Risk Calculator</h4>
+          <p style="font-size: 0.9rem; color: var(--text-light);">
+            The risk score is a Naive Bayes relative probability estimate. It shows how historically concentrated bicycle thefts are in specific combinations of Police Division, time, and premises. 
+            It is a frequency multiplier, not a direct prediction of future crime. 
+            Actual risk depends heavily on lock quality, bicycle value, exact parking locations, and visibility.
+          </p>
+
+          <h4 style="margin-top: 1rem; margin-bottom: 0.5rem;">4. Anomaly Detection</h4>
+          <p style="font-size: 0.9rem; color: var(--text-light);">
+            Outlier months are identified where the monthly theft count exceeds &plusmn;2 standard deviations (&sigma;) from the rolling 12-month mean. 
+            These represent periods of statistically significant deviation, highlighting external disruptions (such as pandemic locks or bike booms).
+          </p>
+        </div>
+      </div>
+    </section>
+
+  </main>
+
+  <!-- FOOTER -->
+  <footer>
+    <div class="container">
+      <div class="grid grid-3">
+        <div>
+          <h4>Toronto on Two Wheels</h4>
+          <p style="font-size: 0.85rem; line-height: 1.5;">
+            An interactive data journalism application celebrating World Bicycle Day 2026. 
+            Designed to bring public datasets to life with civic transparency.
+          </p>
+        </div>
+        <div>
+          <h4>Quick Links</h4>
+          <ul style="list-style: none; font-size: 0.85rem; line-height: 2;">
+            <li><a href="#hero">Why We Ride</a></li>
+            <li><a href="#bikeshare">Bike Share Growth</a></li>
+            <li><a href="#infrastructure">Infrastructure Map</a></li>
+            <li><a href="#thefts">Thefts & Risk Calculator</a></li>
+          </ul>
+        </div>
+        <div>
+          <h4>Open Data Portal</h4>
+          <p style="font-size: 0.85rem; line-height: 1.5; margin-bottom: 0.5rem;">
+            Powered by the official City of Toronto Open Data API under the Open Government Licence – Ontario.
+          </p>
+          <a href="https://open.toronto.ca" class="btn btn-outline" style="color: #fff; border-color: #fff; padding: 0.4rem 0.8rem; font-size: 0.8rem;" target="_blank">Browse Toronto Open Data 🔗</a>
+        </div>
+      </div>
+      
+      <div class="footer-bottom">
+        <div>
+          © 2026 World Bicycle Day Interactive Report. Built with Leaflet, Chart.js & Toronto Open Data.
+        </div>
+        <div>
+          Last updated live from API: <span id="sources-freshness-timestamp">Loading...</span>
+        </div>
+      </div>
+    </div>
+  </footer>
+
+  <!-- Scripts -->
+  <!-- Leaflet Maps JS -->
+  <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js" integrity="sha256-20nQCchB9co0qIjJZRGuk2/Z9VM+kNiyxNV1lvTlZBo=" crossorigin=""></script>
+  <script src="https://unpkg.com/leaflet.markercluster@1.4.1/dist/leaflet.markercluster.js"></script>
+  
+  <!-- Chart.js & Plugins -->
+  <script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
+  <script src="https://cdn.jsdelivr.net/npm/chartjs-plugin-annotation@3.0.1/dist/chartjs-plugin-annotation.min.js"></script>
+
+  <!-- Application Logic -->
+  <script src="js/sources.js"></script>
+  <script src="js/data.js"></script>
+  <script src="js/charts.js"></script>
+  <script src="js/maps.js"></script>
+  <script src="js/ml.js"></script>
+  <script src="js/main.js"></script>
+</body>
+</html>

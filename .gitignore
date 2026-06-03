@@ -1,0 +1,24 @@
+# Python cache
+__pycache__/
+*.pyc
+*.pyo
+*.pyd
+
+# Environments
+.venv/
+venv/
+ENV/
+env/
+
+# IDE and OS files
+.vscode/
+.idea/
+.DS_Store
+Thumbs.db
+
+# UI test cache and temp assets
+.cache/
+scripts/test_ui.py
+scripts/inspect_wards.py
+data/audit_screenshot.png
+data/screenshot.png
