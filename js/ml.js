@@ -1,8 +1,20 @@
-// Client-side ML logic - Bayesian Risk Calculator (High Performance)
+// Client-side ML logic: Explainable Naive Bayes Theft Risk Calculator v2
 
-// Bucket hours into 4 categories
-function getHourBucket(hourStr) {
-  const hour = parseInt(hourStr);
+const NB_CONSTANTS = {
+  NUM_DIVISIONS: 17,
+  NUM_HOUR_BUCKETS: 4,
+  NUM_PREMISES: 7
+};
+
+const HOUR_BUCKET_META = {
+  morning: { label: "Morning (6 AM - 12 PM)", sampleHour: 9 },
+  afternoon: { label: "Afternoon (12 PM - 6 PM)", sampleHour: 14 },
+  evening: { label: "Evening (6 PM - 11 PM)", sampleHour: 20 },
+  night: { label: "Overnight (11 PM - 6 AM)", sampleHour: 2 }
+};
+
+function getHourBucket(hourInput) {
+  const hour = parseInt(hourInput, 10);
   if (isNaN(hour)) return "afternoon";
   if (hour >= 6 && hour < 12) return "morning";
   if (hour >= 12 && hour < 18) return "afternoon";
@@ -10,9 +22,8 @@ function getHourBucket(hourStr) {
   return "night";
 }
 
-// Sum hourly counts for a specific bucket
 function getHourBucketCount(byHour, hourBucket) {
-  if (!byHour) return 0;
+  if (!Array.isArray(byHour)) return 0;
   let sum = 0;
   for (let h = 0; h < 24; h++) {
     if (getHourBucket(h) === hourBucket) {
@@ -22,89 +33,199 @@ function getHourBucketCount(byHour, hourBucket) {
   return sum;
 }
 
-// Compute relative risk using Naive Bayes frequency ratios (Pre-aggregated)
+function getNamedDivisionTotal(byDivision) {
+  if (!byDivision) return 0;
+  return Object.entries(byDivision).reduce((acc, [key, count]) => {
+    return key === "NSA" ? acc : acc + count;
+  }, 0);
+}
+
+function ratioToScore(ratio) {
+  if (ratio <= 0.25) return 1;
+  if (ratio <= 0.45) return 2;
+  if (ratio <= 0.70) return 3;
+  if (ratio <= 0.95) return 4;
+  if (ratio <= 1.25) return 5;
+  if (ratio <= 1.85) return 6;
+  if (ratio <= 2.50) return 7;
+  if (ratio <= 3.40) return 8;
+  if (ratio <= 4.60) return 9;
+  return 10;
+}
+
+function getPremisesAdvice(premises) {
+  switch (premises) {
+    case "Outside":
+      return [
+        "Use a hardened U-lock through the rear triangle and a fixed municipal ring; cable locks are cut in seconds.",
+        "Choose a high-visibility post-and-ring rack near regular pedestrian traffic and storefront sightlines."
+      ];
+    case "Apartment":
+      return [
+        "Avoid leaving bikes unlocked inside shared parking garages or storage lockers; Apartment incidents make up 24.6% of all thefts.",
+        "If using a building bike room, anchor the frame to a fixed steel rail and remove quick-release accessories."
+      ];
+    case "House":
+      return [
+        "Bring bicycles inside a locked interior room or secure shed; porch and backyard racks are frequent residential targets.",
+        "Anchor bikes to a wall or floor ground anchor inside detached garages."
+      ];
+    case "Commercial":
+      return [
+        "Avoid leaving bikes locked outside retail corridors after business hours when storefront surveillance drops.",
+        "Register the bicycle serial number with the Toronto Police Service (TPS) bicycle registry."
+      ];
+    case "Educational":
+      return [
+        "Campus racks experience predictable class-schedule peaks; use two independent locks (U-lock plus chain) during multi-hour lectures.",
+        "Prefer staffed or card-access bike cages where campuses offer them."
+      ];
+    case "Transit":
+      return [
+        "Use City of Toronto Bicycle Stations (Union, Nathan Phillips Square, Finch) or TTC station lockers for full-day commutes.",
+        "Avoid leaving high-value bikes overnight at open subway entrance rings."
+      ];
+    case "Other":
+    default:
+      return [
+        "Verify that the anchor point is bolted into concrete and cannot be unbolted or lifted over a sign post.",
+        "Record the frame serial number and take a clear photo of the bicycle for insurance and TPS reporting."
+      ];
+  }
+}
+
 function calculateTheftRiskScore(thefts, division, hour, premises) {
   const total = thefts.totalCount || 39969;
-  if (total === 0) return { score: 1, text: "Low Data", tips: [] };
+  if (total === 0) {
+    return {
+      score: 1,
+      text: "Insufficient Data",
+      color: "#007036",
+      ratio: 1,
+      ratioText: "1.00",
+      factors: [],
+      tips: []
+    };
+  }
 
   const hourBucket = getHourBucket(hour);
+  const namedDivisionTotal = getNamedDivisionTotal(thefts.byDivision) || total;
 
-  // Retrieve pre-aggregated counts
-  const divisionCount = thefts.byDivision[division] || 0;
+  const divisionCount = (thefts.byDivision && thefts.byDivision[division]) || 0;
   const hourBucketCount = getHourBucketCount(thefts.byHour, hourBucket);
-  const premisesCount = thefts.byPremises[premises] || 0;
+  const premisesCount = (thefts.byPremises && thefts.byPremises[premises]) || 0;
 
-  // Naive Bayes approximation with Laplace smoothing
-  // P(Stolen | Div, Hour, Prem) ~ P(Div|Stolen) * P(Hour|Stolen) * P(Prem|Stolen) * P(Stolen)
-  // Let's compute a simple relative risk multiplier compared to average theft event
-  const pDiv = (divisionCount + 1) / (total + 17); // 17 divisions
-  const pHour = (hourBucketCount + 1) / (total + 4); // 4 buckets
-  const pPrem = (premisesCount + 1) / (total + 6); // approx 6 premises types
+  // Laplace-smoothed conditional probabilities with exact category cardinalities
+  const pDiv = (divisionCount + 1) / (namedDivisionTotal + NB_CONSTANTS.NUM_DIVISIONS);
+  const pHour = (hourBucketCount + 1) / (total + NB_CONSTANTS.NUM_HOUR_BUCKETS);
+  const pPrem = (premisesCount + 1) / (total + NB_CONSTANTS.NUM_PREMISES);
 
-  // Probability product (independent assumption)
-  // Higher value = higher density of thefts
-  const rawProbabilityProduct = pDiv * pHour * pPrem;
+  // Relative lift of each factor compared to uniform baseline
+  const divisionLift = pDiv * NB_CONSTANTS.NUM_DIVISIONS;
+  const hourLift = pHour * NB_CONSTANTS.NUM_HOUR_BUCKETS;
+  const premisesLift = pPrem * NB_CONSTANTS.NUM_PREMISES;
 
-  // Let's normalize this product.
-  // Average probability product would be: (1/17) * (1/4) * (1/6) = 0.00245
-  const avgProduct = (1 / 17) * (1 / 4) * (1 / 6);
-  const ratio = rawProbabilityProduct / avgProduct;
+  const ratio = divisionLift * hourLift * premisesLift;
+  const score = ratioToScore(ratio);
 
-  // Map ratio to a 1 - 10 risk scale
-  // ratio of 1.0 (average) -> score of 5
-  // ratio of 0.2 (low) -> score of 1 or 2
-  // ratio of 3.0+ (very high) -> score of 9 or 10
-  let score = 1;
-  if (ratio <= 0.2) score = 1;
-  else if (ratio <= 0.4) score = 2;
-  else if (ratio <= 0.6) score = 3;
-  else if (ratio <= 0.8) score = 4;
-  else if (ratio <= 1.2) score = 5; // Average
-  else if (ratio <= 1.8) score = 6;
-  else if (ratio <= 2.4) score = 7;
-  else if (ratio <= 3.2) score = 8;
-  else if (ratio <= 4.5) score = 9;
-  else score = 10;
-
-  // Determine risk level text
+  // WCAG AA compliant text/meter colors on light surfaces
   let text = "Moderate Risk";
-  let color = "#f5a623"; // Amber
+  let color = "#9a5b00";
   if (score <= 3) {
     text = "Low Risk";
-    color = "#00a651"; // Green
+    color = "#007036";
   } else if (score >= 8) {
     text = "High Risk";
-    color = "#d63031"; // Red
+    color = "#b91c1c";
   }
 
-  // Sourced protection tips based on inputs
-  const tips = ["Always lock your frame, not just the front wheel, to a solid object."];
-  
-  if (premises === "Outside" || premises === "Streets") {
-    tips.push("Use a heavy-duty U-Lock or chain lock. Cable locks are easily cut in seconds.");
-    tips.push("Lock your bike in a highly visible, well-lit area with foot traffic.");
-  } else if (premises === "Apartment" || premises === "Residential") {
-    tips.push("Avoid leaving your bike in shared parking garages or lockers overnight; this is a top theft hotspot.");
-    tips.push("If using an apartment locker, lock the bike frame to a solid post inside the locker.");
-  } else if (premises === "Commercial" || premises === "Office") {
-    tips.push("Do not leave your bike in commercial racks after business hours.");
-    tips.push("Register your bike serial number with the Toronto Police Service (TPS).");
+  const tips = [
+    "Lock both the bicycle frame and a wheel to a solid fixed municipal ring or rack."
+  ].concat(getPremisesAdvice(premises));
+
+  if (hourBucket === "afternoon") {
+    tips.push("The 12 PM to 6 PM afternoon window accounts for 32.5% of all reported thefts; stay vigilant during midday errands.");
+  } else if (hourBucket === "night") {
+    tips.push("Overnight thefts occur less frequently in total volume, yet unattended overnight lockups remain vulnerable to power tools.");
   }
 
-  if (hourBucket === "night") {
-    tips.push("Thefts during late-night hours are less frequent but have a lower recovery rate. Bring your bike indoors if possible.");
-  }
+  const factors = [
+    {
+      key: "division",
+      label: `Division (${division})`,
+      count: divisionCount,
+      lift: divisionLift,
+      sharePct: (divisionCount / namedDivisionTotal) * 100
+    },
+    {
+      key: "hour",
+      label: HOUR_BUCKET_META[hourBucket].label,
+      count: hourBucketCount,
+      lift: hourLift,
+      sharePct: (hourBucketCount / total) * 100
+    },
+    {
+      key: "premises",
+      label: `Premises (${premises})`,
+      count: premisesCount,
+      lift: premisesLift,
+      sharePct: (premisesCount / total) * 100
+    }
+  ];
 
   return {
-    score: score,
-    text: text,
-    color: color,
-    ratio: ratio.toFixed(2),
-    tips: tips,
+    score,
+    text,
+    color,
+    ratio,
+    ratioText: ratio.toFixed(2),
+    hourBucket,
+    factors,
+    tips,
     debug: {
       divisionCount,
       hourBucketCount,
-      premisesCount
+      premisesCount,
+      namedDivisionTotal
     }
+  };
+}
+
+// Evaluate safer actionable time/premises alternatives within the same police division
+function findSaferOption(thefts, division, hour, premises) {
+  const current = calculateTheftRiskScore(thefts, division, hour, premises);
+  const actionablePremises = ["Transit", "Educational", "Commercial", "House", "Apartment", "Outside"].filter(
+    p => thefts.byPremises && thefts.byPremises[p] > 0
+  );
+  const candidateBuckets = ["morning", "afternoon", "evening", "night"];
+
+  let best = null;
+  actionablePremises.forEach(candPrem => {
+    candidateBuckets.forEach(candBucket => {
+      const candHour = HOUR_BUCKET_META[candBucket].sampleHour;
+      if (candPrem === premises && candBucket === current.hourBucket) return;
+      const evalRes = calculateTheftRiskScore(thefts, division, candHour, candPrem);
+      if (evalRes.ratio < current.ratio) {
+        if (!best || evalRes.ratio < best.result.ratio) {
+          best = {
+            premises: candPrem,
+            hour: candHour,
+            hourBucket: candBucket,
+            hourLabel: HOUR_BUCKET_META[candBucket].label,
+            result: evalRes
+          };
+        }
+      }
+    });
+  });
+
+  if (!best) return null;
+
+  const scoreDelta = best.result.score - current.score;
+  const pctReduction = Math.round((1 - best.result.ratio / current.ratio) * 100);
+  return {
+    ...best,
+    scoreDelta,
+    pctReduction
   };
 }

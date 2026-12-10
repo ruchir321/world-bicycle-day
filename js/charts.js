@@ -1,8 +1,7 @@
-// Toronto Cycling Dashboards - Chart.js Rendering Module
+// Toronto Cycling Dashboards: Chart.js Rendering Module
 
-let chartInstances = {};
+const chartInstances = {};
 
-// Helper to destroy previous chart instance before rendering a new one
 function destroyChart(id) {
   if (chartInstances[id]) {
     chartInstances[id].destroy();
@@ -10,38 +9,55 @@ function destroyChart(id) {
   }
 }
 
-// 1. Act 2: Bike Share Ridership Growth Chart with Forecast & Confidence Intervals
+function createDiagonalHatchPattern(bgColor, stripeColor) {
+  const patternCanvas = document.createElement("canvas");
+  patternCanvas.width = 10;
+  patternCanvas.height = 10;
+  const pctx = patternCanvas.getContext("2d");
+  pctx.fillStyle = bgColor;
+  pctx.fillRect(0, 0, 10, 10);
+  pctx.strokeStyle = stripeColor;
+  pctx.lineWidth = 2;
+  pctx.beginPath();
+  pctx.moveTo(-2, 10);
+  pctx.lineTo(10, -2);
+  pctx.moveTo(0, 12);
+  pctx.lineTo(12, 0);
+  pctx.stroke();
+  return pctx.createPattern(patternCanvas, "repeat");
+}
+
+// 1. Act 2: Bike Share Ridership Growth Chart with Forecast & 80% Confidence Band
 function renderRidershipChart(canvasId, historicalData, forecastData) {
   destroyChart(canvasId);
-  const ctx = document.getElementById(canvasId).getContext("2d");
-  
-  // Combine historical and forecast labels
-  const histYears = historicalData.map(d => d.year);
-  const fcYears = forecastData.map(d => d.year);
-  const allYears = [...histYears, ...fcYears];
-  
-  // Historical trips
-  const histTrips = historicalData.map(d => d.trips);
-  
-  // For forecast, we want to align it starting from the last historical year (2025)
-  // to ensure a continuous line in the chart
-  const lastHistVal = histTrips[histTrips.length - 1];
-  const lastHistYear = histYears[histYears.length - 1];
-  
-  const forecastTripsLine = Array(histTrips.length - 1).fill(null);
-  forecastTripsLine.push(lastHistVal); // Connect at 2025
-  forecastData.forEach(d => forecastTripsLine.push(d.trips));
-  
-  // Upper/Lower CI lines (for shading)
-  const upperCiLine = Array(histTrips.length - 1).fill(null);
-  upperCiLine.push(lastHistVal);
-  forecastData.forEach(d => upperCiLine.push(d.upper_ci));
-  
-  const lowerCiLine = Array(histTrips.length - 1).fill(null);
-  lowerCiLine.push(lastHistVal);
-  forecastData.forEach(d => lowerCiLine.push(d.lower_ci));
+  const canvas = document.getElementById(canvasId);
+  if (!canvas) return;
+  const ctx = canvas.getContext("2d");
 
-  // Extend historical line with nulls for forecast years
+  const histYears = historicalData.map(d => String(d.year));
+  const fcYears = (forecastData || []).map(d => String(d.year));
+  const allYears = [...histYears, ...fcYears];
+
+  const histTrips = historicalData.map(d => d.trips);
+  const lastHistVal = histTrips[histTrips.length - 1];
+
+  const forecastTripsLine = Array(Math.max(0, histTrips.length - 1)).fill(null);
+  if (fcYears.length > 0) {
+    forecastTripsLine.push(lastHistVal);
+    forecastData.forEach(d => forecastTripsLine.push(d.trips));
+  }
+
+  const upperCiLine = Array(Math.max(0, histTrips.length - 1)).fill(null);
+  const lowerCiLine = Array(Math.max(0, histTrips.length - 1)).fill(null);
+  if (fcYears.length > 0) {
+    upperCiLine.push(lastHistVal);
+    lowerCiLine.push(lastHistVal);
+    forecastData.forEach(d => {
+      upperCiLine.push(d.upper_ci);
+      lowerCiLine.push(d.lower_ci);
+    });
+  }
+
   const histTripsLine = [...histTrips, ...Array(fcYears.length).fill(null)];
 
   chartInstances[canvasId] = new Chart(ctx, {
@@ -52,16 +68,16 @@ function renderRidershipChart(canvasId, historicalData, forecastData) {
         {
           label: "Upper Confidence Bound (80%)",
           data: upperCiLine,
-          borderColor: "rgba(0, 166, 81, 0)", // transparent border
-          backgroundColor: "rgba(0, 166, 81, 0.1)", // light green tint
-          fill: "+1", // Fill down to lower CI
+          borderColor: "rgba(0, 112, 54, 0)",
+          backgroundColor: "rgba(0, 166, 81, 0.14)",
+          fill: "+1",
           pointRadius: 0,
           tension: 0.1
         },
         {
           label: "Lower Confidence Bound (80%)",
           data: lowerCiLine,
-          borderColor: "rgba(0, 166, 81, 0)",
+          borderColor: "rgba(0, 112, 54, 0)",
           fill: false,
           pointRadius: 0,
           tension: 0.1
@@ -69,7 +85,7 @@ function renderRidershipChart(canvasId, historicalData, forecastData) {
         {
           label: "Historical Ridership",
           data: histTripsLine,
-          borderColor: "#1a3a5c", // Civic Blue
+          borderColor: "#1a3a5c",
           backgroundColor: "#1a3a5c",
           borderWidth: 3,
           pointRadius: 5,
@@ -80,10 +96,10 @@ function renderRidershipChart(canvasId, historicalData, forecastData) {
         {
           label: "Projected Trend (Holt ES)",
           data: forecastTripsLine,
-          borderColor: "#00a651", // Cycling Green
-          backgroundColor: "#00a651",
+          borderColor: "#007036",
+          backgroundColor: "#007036",
           borderWidth: 3,
-          borderDash: [5, 5],
+          borderDash: [6, 5],
           pointRadius: 4,
           tension: 0.1,
           fill: false
@@ -98,10 +114,7 @@ function renderRidershipChart(canvasId, historicalData, forecastData) {
           display: true,
           position: "top",
           labels: {
-            filter: function(item, chart) {
-              // Hide the upper/lower CI labels from the legend
-              return !item.text.includes("Confidence Bound");
-            }
+            filter: item => !item.text.includes("Confidence Bound")
           }
         },
         annotation: {
@@ -110,53 +123,59 @@ function renderRidershipChart(canvasId, historicalData, forecastData) {
               type: "line",
               xMin: "2016",
               xMax: "2016",
-              borderColor: "rgba(245, 166, 35, 0.8)",
+              borderColor: "rgba(154, 91, 0, 0.7)",
               borderWidth: 1.5,
               borderDash: [3, 3],
               label: {
-                content: "System Relaunch (TPA)",
+                content: "TPA Relaunch",
                 display: true,
                 position: "start",
-                backgroundColor: "rgba(245, 166, 35, 0.85)"
+                color: "#ffffff",
+                backgroundColor: "#9a5b00",
+                font: { size: 11 }
               }
             },
             covid: {
               type: "line",
               xMin: "2020",
               xMax: "2020",
-              borderColor: "rgba(245, 166, 35, 0.8)",
+              borderColor: "rgba(154, 91, 0, 0.7)",
               borderWidth: 1.5,
               borderDash: [3, 3],
               label: {
-                content: "COVID-19 Boom",
+                content: "2020 Surge",
                 display: true,
                 position: "start",
-                backgroundColor: "rgba(245, 166, 35, 0.85)"
+                color: "#ffffff",
+                backgroundColor: "#9a5b00",
+                font: { size: 11 }
               }
             },
             record: {
               type: "line",
               xMin: "2025",
               xMax: "2025",
-              borderColor: "rgba(245, 166, 35, 0.8)",
+              borderColor: "rgba(0, 112, 54, 0.8)",
               borderWidth: 1.5,
               borderDash: [3, 3],
               label: {
-                content: "7.8M Record Rides",
+                content: "7.8M Record",
                 display: true,
                 position: "end",
-                backgroundColor: "rgba(245, 166, 35, 0.85)"
+                color: "#ffffff",
+                backgroundColor: "#007036",
+                font: { size: 11 }
               }
             }
           }
         },
         tooltip: {
           callbacks: {
-            label: function(context) {
-              let label = context.dataset.label || '';
+            label: context => {
+              const label = context.dataset.label || "";
               if (label.includes("Confidence Bound")) return null;
               if (context.parsed.y !== null) {
-                label += `: ${context.parsed.y.toLocaleString()} trips`;
+                return `${label}: ${context.parsed.y.toLocaleString()} trips`;
               }
               return label;
             }
@@ -165,49 +184,47 @@ function renderRidershipChart(canvasId, historicalData, forecastData) {
       },
       scales: {
         y: {
-          title: {
-            display: true,
-            text: "Annual Trips"
-          },
+          title: { display: true, text: "Annual Trips" },
           ticks: {
-            callback: function(val) {
-              return (val / 1000000) + "M";
-            }
+            callback: val => `${(val / 1000000).toFixed(1).replace(/\.0$/, "")}M`
           }
         },
         x: {
-          title: {
-            display: true,
-            text: "Year"
-          }
+          title: { display: true, text: "Year" }
         }
       }
     }
   });
 }
 
-// 2. Act 3: Infrastructure - Bike Parking Racks per Ward
-function renderParkingBarChart(canvasId, wardData) {
+// 2. Act 3: Bike Parking Racks per Ward (excludes unmapped records from ward bars)
+function renderParkingBarChart(canvasId, wardData, gapData) {
   destroyChart(canvasId);
-  const ctx = document.getElementById(canvasId).getContext("2d");
-  
-  // Sort wards descending by parking count
-  const sortedWards = Object.entries(wardData)
-    .map(([code, count]) => ({ code, count }))
+  const canvas = document.getElementById(canvasId);
+  if (!canvas) return;
+  const ctx = canvas.getContext("2d");
+
+  const wardNames = {};
+  (gapData || []).forEach(w => {
+    wardNames[w.ward_code] = w.ward_name;
+  });
+
+  const sortedWards = Object.entries(wardData || {})
+    .filter(([code]) => /^\d{2}$/.test(code))
+    .map(([code, count]) => ({ code, count, name: wardNames[code] || `Ward ${code}` }))
     .sort((a, b) => b.count - a.count);
-    
-  const labels = sortedWards.map(w => `Ward ${w.code}`);
-  const data = sortedWards.map(w => w.count);
 
   chartInstances[canvasId] = new Chart(ctx, {
     type: "bar",
     data: {
-      labels: labels,
+      labels: sortedWards.map(w => `W${w.code}`),
       datasets: [{
-        label: "Bike Racks / Rings",
-        data: data,
-        backgroundColor: "#1a3a5c", // Civic Blue
-        hoverBackgroundColor: "#00a651", // Cycling Green on hover
+        label: "Public Bike Racks / Rings",
+        data: sortedWards.map(w => w.count),
+        backgroundColor: sortedWards.map(w =>
+          ["10", "11", "13"].includes(w.code) ? "#007036" : "#1a3a5c"
+        ),
+        hoverBackgroundColor: "#00a651",
         borderWidth: 0
       }]
     },
@@ -215,20 +232,27 @@ function renderParkingBarChart(canvasId, wardData) {
       responsive: true,
       maintainAspectRatio: false,
       plugins: {
-        legend: { display: false }
+        legend: { display: false },
+        tooltip: {
+          callbacks: {
+            title: items => {
+              const item = sortedWards[items[0].dataIndex];
+              return `Ward ${item.code}: ${item.name}`;
+            },
+            label: context => `${context.parsed.y.toLocaleString()} locking spots`
+          }
+        }
       },
       scales: {
         y: {
-          title: {
-            display: true,
-            text: "Number of Racks"
-          }
+          title: { display: true, text: "Public Parking Spots" }
         },
         x: {
           ticks: {
             autoSkip: false,
             maxRotation: 45,
-            minRotation: 45
+            minRotation: 45,
+            font: { size: 10 }
           }
         }
       }
@@ -236,21 +260,25 @@ function renderParkingBarChart(canvasId, wardData) {
   });
 }
 
-// 3. Act 3: Infrastructure - Parking Asset Type Donut Chart
+// 3. Act 3: Parking Asset Type Donut Chart
 function renderParkingDonutChart(canvasId, typeData) {
   destroyChart(canvasId);
-  const ctx = document.getElementById(canvasId).getContext("2d");
-  
-  const labels = Object.keys(typeData);
-  const data = Object.values(typeData);
+  const canvas = document.getElementById(canvasId);
+  if (!canvas) return;
+  const ctx = canvas.getContext("2d");
+
+  const entries = Object.entries(typeData || {});
+  const labels = entries.map(([k]) => k);
+  const data = entries.map(([, v]) => v);
+  const total = data.reduce((a, b) => a + b, 0) || 1;
 
   chartInstances[canvasId] = new Chart(ctx, {
     type: "doughnut",
     data: {
-      labels: labels,
+      labels,
       datasets: [{
-        data: data,
-        backgroundColor: ["#1a3a5c", "#00a651", "#f5a623", "#d63031"],
+        data,
+        backgroundColor: ["#1a3a5c", "#9a5b00", "#007036", "#b91c1c", "#475569", "#0284c7"],
         borderWidth: 1
       }]
     },
@@ -259,7 +287,17 @@ function renderParkingDonutChart(canvasId, typeData) {
       maintainAspectRatio: false,
       plugins: {
         legend: {
-          position: "right"
+          position: "right",
+          labels: { boxWidth: 12, font: { size: 11 } }
+        },
+        tooltip: {
+          callbacks: {
+            label: ctxItem => {
+              const val = ctxItem.parsed;
+              const pct = ((val / total) * 100).toFixed(1);
+              return `${ctxItem.label}: ${val.toLocaleString()} (${pct}%)`;
+            }
+          }
         }
       },
       cutout: "60%"
@@ -267,32 +305,26 @@ function renderParkingDonutChart(canvasId, typeData) {
   });
 }
 
-// 4. Act 3: Infrastructure Gap Index - Diverging Bar Chart
+// 4. Act 3: Infrastructure Gap Index (Diverging Bar Chart)
 function renderGapChart(canvasId, gapData) {
   destroyChart(canvasId);
-  const ctx = document.getElementById(canvasId).getContext("2d");
-  
-  // Sort by gap score (descending, so positive scores at top, negative scores at bottom)
-  // Or ascending (worst gap first)
-  const sortedGap = [...gapData].sort((a, b) => a.gap_score - b.gap_score);
+  const canvas = document.getElementById(canvasId);
+  if (!canvas) return;
+  const ctx = canvas.getContext("2d");
 
-  const labels = sortedGap.map(w => `${w.ward_name} (Ward ${w.ward_code})`);
+  const sortedGap = [...(gapData || [])].sort((a, b) => a.gap_score - b.gap_score);
+  const labels = sortedGap.map(w => `${w.ward_name} (W${w.ward_code})`);
   const scores = sortedGap.map(w => w.gap_score);
-  
-  // Set background colors depending on positive/negative
-  // Green for positive (secure), Red for negative (underserved)
-  const bgColors = scores.map(s => s >= 0 ? "rgba(0, 166, 81, 0.85)" : "rgba(214, 48, 49, 0.85)");
-  const borderColors = scores.map(s => s >= 0 ? "#00a651" : "#d63031");
 
   chartInstances[canvasId] = new Chart(ctx, {
     type: "bar",
     data: {
-      labels: labels,
+      labels,
       datasets: [{
-        label: "Infrastructure Score",
+        label: "Infrastructure Gap Score",
         data: scores,
-        backgroundColor: bgColors,
-        borderColor: borderColors,
+        backgroundColor: scores.map(s => (s >= 0 ? "rgba(0, 112, 54, 0.85)" : "rgba(185, 28, 28, 0.85)")),
+        borderColor: scores.map(s => (s >= 0 ? "#007036" : "#b91c1c")),
         borderWidth: 1
       }]
     },
@@ -304,13 +336,13 @@ function renderGapChart(canvasId, gapData) {
         legend: { display: false },
         tooltip: {
           callbacks: {
-            label: function(context) {
+            label: context => {
               const item = sortedGap[context.dataIndex];
               return [
-                `Score: ${item.gap_score}`,
-                `Historical Thefts: ${item.thefts}`,
-                `Bike Parking Spots: ${item.parking}`,
-                `Ratio (Thefts/Parking): ${item.thefts_per_parking}`
+                `Gap Score: ${item.gap_score}`,
+                `Historical Thefts: ${item.thefts.toLocaleString()}`,
+                `Public Racks: ${item.parking.toLocaleString()}`,
+                `Thefts per Rack: ${item.thefts_per_parking}`
               ];
             }
           }
@@ -320,53 +352,232 @@ function renderGapChart(canvasId, gapData) {
         x: {
           title: {
             display: true,
-            text: "Infrastructure Score (← Need More Secure Parking | Well-Served →)"
+            text: "Gap Score (Negative = Underserved | Positive = Well-Served)"
           },
           min: -5.5,
           max: 5.5,
           grid: {
-            drawBorder: true,
-            color: function(context) {
-              if (context.tick.value === 0) return "#000"; // Black line at zero
-              return "rgba(0,0,0,0.1)";
-            }
+            color: context => (context.tick.value === 0 ? "#1e293b" : "rgba(0,0,0,0.08)")
           }
         },
         y: {
-          ticks: {
-            font: { size: 10 }
-          }
+          ticks: { font: { size: 10 } }
         }
       }
     }
   });
 }
 
-// 5. Act 4: Theft Analysis - Thefts by Year with Anomaly Highlights
-function renderTheftYearChart(canvasId, yearData, anomalies) {
+// 5. Act 4: Annual Thefts (2014-2025 full years + hatched partial 2026 YTD)
+function renderTheftYearChart(canvasId, yearData) {
   destroyChart(canvasId);
-  const ctx = document.getElementById(canvasId).getContext("2d");
-  
-  // Years sorted
-  const years = Object.keys(yearData).sort();
-  const counts = years.map(y => yearData[y]);
-  
-  // Check if any year contains an anomaly.
-  // Wait, anomalies are monthly. If a year contains an anomalous month, we can flag it.
-  const bgColors = years.map(y => {
-    // If it's a dip year like 2021/2022 or spikes
-    if (y === "2020") return "#f5a623"; // Highlight pandemic year
-    return "#1a3a5c"; // Standard Civic Blue
+  const canvas = document.getElementById(canvasId);
+  if (!canvas) return;
+  const ctx = canvas.getContext("2d");
+
+  const fullYears = Object.keys(yearData || {})
+    .filter(y => /^\d{4}$/.test(y) && parseInt(y, 10) >= 2014 && parseInt(y, 10) <= 2025)
+    .sort();
+  const has2026 = Boolean(yearData && yearData["2026"]);
+  const displayYears = has2026 ? [...fullYears, "2026"] : fullYears;
+  const labels = displayYears.map(y => (y === "2026" ? "2026 YTD" : y));
+  const counts = displayYears.map(y => yearData[y]);
+
+  const hatch2026 = createDiagonalHatchPattern("rgba(100, 116, 139, 0.25)", "#475569");
+  const bgColors = displayYears.map(y => {
+    if (y === "2026") return hatch2026;
+    if (y === "2020") return "#9a5b00";
+    return "#1a3a5c";
   });
+  const borderColors = displayYears.map(y => (y === "2026" ? "#475569" : "transparent"));
+  const borderWidths = displayYears.map(y => (y === "2026" ? 1.5 : 0));
+
+  const annotations = {
+    peak2020: {
+      type: "label",
+      xValue: "2020",
+      yValue: (yearData["2020"] || 3919) + 260,
+      content: "2020 boom: 3,919",
+      color: "#9a5b00",
+      font: { size: 11, weight: "bold" }
+    }
+  };
+  if (has2026) {
+    annotations.partial2026 = {
+      type: "label",
+      xValue: "2026 YTD",
+      yValue: (yearData["2026"] || 105) + 320,
+      content: `Partial YTD (${yearData["2026"]})`,
+      color: "#475569",
+      font: { size: 10, weight: "bold" }
+    };
+  }
 
   chartInstances[canvasId] = new Chart(ctx, {
     type: "bar",
     data: {
-      labels: years,
+      labels,
       datasets: [{
         label: "Reported Thefts",
         data: counts,
         backgroundColor: bgColors,
+        borderColor: borderColors,
+        borderWidth: borderWidths
+      }]
+    },
+    options: {
+      responsive: true,
+      maintainAspectRatio: false,
+      plugins: {
+        legend: { display: false },
+        annotation: { annotations },
+        tooltip: {
+          callbacks: {
+            label: context => `${context.parsed.y.toLocaleString()} reported thefts`,
+            afterBody: items => {
+              const lbl = items[0].label;
+              if (lbl === "2020") return "\nLockdown dip in May, followed by July-August surge.";
+              if (lbl === "2026 YTD") return "\nPartial year through Q1 2026 (June 3 snapshot).";
+              return "";
+            }
+          }
+        }
+      },
+      scales: {
+        y: {
+          beginAtZero: true,
+          suggestedMax: 4500,
+          title: { display: true, text: "Reported Stolen Bikes" }
+        },
+        x: {
+          title: { display: true, text: "Occurrence Year (Standardized TPS Era)" }
+        }
+      }
+    }
+  });
+}
+
+// 6. Act 4: Thefts by Hour of Day (aligns red peak window with 12 PM - 6 PM, hours 12..17 = 32.5%)
+function renderTheftHourChart(canvasId, hourData) {
+  destroyChart(canvasId);
+  const canvas = document.getElementById(canvasId);
+  if (!canvas) return;
+  const ctx = canvas.getContext("2d");
+
+  const total = (hourData || []).reduce((a, b) => a + b, 0) || 1;
+  const labels = Array.from({ length: 24 }, (_, i) => {
+    if (i === 0) return "12 AM";
+    if (i === 12) return "12 PM";
+    return i > 12 ? `${i - 12} PM` : `${i} AM`;
+  });
+
+  // Peak afternoon window: 12:00 through 17:59 (hours 12..17 = 32.5% of thefts)
+  const bgColors = hourData.map((_, h) =>
+    h >= 12 && h <= 17 ? "rgba(185, 28, 28, 0.78)" : "rgba(26, 58, 92, 0.72)"
+  );
+
+  chartInstances[canvasId] = new Chart(ctx, {
+    type: "polarArea",
+    data: {
+      labels,
+      datasets: [{
+        data: hourData,
+        backgroundColor: bgColors,
+        borderColor: "#ffffff",
+        borderWidth: 1
+      }]
+    },
+    options: {
+      responsive: true,
+      maintainAspectRatio: false,
+      plugins: {
+        legend: { display: false },
+        tooltip: {
+          callbacks: {
+            label: ctxItem => {
+              const count = ctxItem.parsed.r;
+              const pct = ((count / total) * 100).toFixed(1);
+              return `${ctxItem.label}: ${count.toLocaleString()} thefts (${pct}%)`;
+            }
+          }
+        }
+      },
+      scales: {
+        r: {
+          ticks: { display: false },
+          grid: { color: "rgba(0,0,0,0.06)" }
+        }
+      }
+    }
+  });
+}
+
+// 7. Act 4: Thefts by Premises Type (Horizontal Bar)
+function renderTheftPremisesChart(canvasId, premisesData) {
+  destroyChart(canvasId);
+  const canvas = document.getElementById(canvasId);
+  if (!canvas) return;
+  const ctx = canvas.getContext("2d");
+
+  const sortedPremises = Object.entries(premisesData || {}).sort((a, b) => b[1] - a[1]);
+  const total = sortedPremises.reduce((sum, [, count]) => sum + count, 0) || 1;
+
+  chartInstances[canvasId] = new Chart(ctx, {
+    type: "bar",
+    data: {
+      labels: sortedPremises.map(p => p[0]),
+      datasets: [{
+        label: "Reported Thefts",
+        data: sortedPremises.map(p => p[1]),
+        backgroundColor: sortedPremises.map(([name]) =>
+          ["Outside", "Apartment", "House"].includes(name) ? "#b91c1c" : "#1a3a5c"
+        ),
+        borderWidth: 0
+      }]
+    },
+    options: {
+      indexAxis: "y",
+      responsive: true,
+      maintainAspectRatio: false,
+      plugins: {
+        legend: { display: false },
+        tooltip: {
+          callbacks: {
+            label: ctxItem => {
+              const count = ctxItem.parsed.x;
+              const pct = ((count / total) * 100).toFixed(1);
+              return `${count.toLocaleString()} thefts (${pct}%)`;
+            }
+          }
+        }
+      },
+      scales: {
+        x: {
+          title: { display: true, text: "Reported Thefts" }
+        }
+      }
+    }
+  });
+}
+
+// 8. Act 4: Top 10 Named Stolen Bike Brands (cleaned TPS codes)
+function renderTheftBrandChart(canvasId, topBrands) {
+  destroyChart(canvasId);
+  const canvas = document.getElementById(canvasId);
+  if (!canvas) return;
+  const ctx = canvas.getContext("2d");
+
+  const list = topBrands || [];
+
+  chartInstances[canvasId] = new Chart(ctx, {
+    type: "bar",
+    data: {
+      labels: list.map(b => b.brand),
+      datasets: [{
+        label: "Reported Thefts",
+        data: list.map(b => b.count),
+        backgroundColor: "#1a3a5c",
+        hoverBackgroundColor: "#b91c1c",
         borderWidth: 0
       }]
     },
@@ -377,155 +588,19 @@ function renderTheftYearChart(canvasId, yearData, anomalies) {
         legend: { display: false },
         tooltip: {
           callbacks: {
-            afterBody: function(context) {
-              const year = context[0].label;
-              if (year === "2020") {
-                return "\nPandemic Impact: lockdown dip, followed by late summer bicycle boom.";
-              }
-              return "";
-            }
+            label: ctxItem => `${ctxItem.parsed.y.toLocaleString()} reported thefts`
           }
         }
       },
       scales: {
         y: {
-          title: {
-            display: true,
-            text: "Number of Stolen Bikes"
-          }
-        },
-        x: {
-          title: {
-            display: true,
-            text: "Year"
-          }
-        }
-      }
-    }
-  });
-}
-
-// 6. Act 4: Theft Analysis - Thefts by Hour (Polar Area)
-function renderTheftHourChart(canvasId, hourData) {
-  destroyChart(canvasId);
-  const ctx = document.getElementById(canvasId).getContext("2d");
-  
-  const labels = Array(24).fill(0).map((_, i) => {
-    if (i === 0) return "12 AM";
-    if (i === 12) return "12 PM";
-    return i > 12 ? `${i - 12} PM` : `${i} AM`;
-  });
-
-  // Highlight peak hours: 12 PM - 6 PM (index 12 to 18)
-  const bgColors = hourData.map((_, h) => {
-    if (h >= 12 && h <= 19) return "rgba(214, 48, 49, 0.75)"; // Highlight red for peak risk
-    return "rgba(26, 58, 92, 0.75)"; // Civic Blue
-  });
-
-  chartInstances[canvasId] = new Chart(ctx, {
-    type: "polarArea",
-    data: {
-      labels: labels,
-      datasets: [{
-        data: hourData,
-        backgroundColor: bgColors,
-        borderWidth: 1
-      }]
-    },
-    options: {
-      responsive: true,
-      maintainAspectRatio: false,
-      plugins: {
-        legend: { display: false }
-      },
-      scales: {
-        r: {
-          ticks: { display: false },
-          grid: { color: "rgba(0,0,0,0.05)" }
-        }
-      }
-    }
-  });
-}
-
-// 7. Act 4: Theft Analysis - Thefts by Premises Type (Horizontal Bar)
-function renderTheftPremisesChart(canvasId, premisesData) {
-  destroyChart(canvasId);
-  const ctx = document.getElementById(canvasId).getContext("2d");
-  
-  const sortedPremises = Object.entries(premisesData)
-    .sort((a, b) => b[1] - a[1]);
-    
-  const labels = sortedPremises.map(p => p[0]);
-  const data = sortedPremises.map(p => p[1]);
-
-  chartInstances[canvasId] = new Chart(ctx, {
-    type: "bar",
-    data: {
-      labels: labels,
-      datasets: [{
-        label: "Thefts",
-        data: data,
-        backgroundColor: "#d63031", // Alert red
-        borderWidth: 0
-      }]
-    },
-    options: {
-      indexAxis: "y",
-      responsive: true,
-      maintainAspectRatio: false,
-      plugins: {
-        legend: { display: false }
-      },
-      scales: {
-        x: {
-          title: {
-            display: true,
-            text: "Reported Thefts"
-          }
-        }
-      }
-    }
-  });
-}
-
-// 8. Act 4: Theft Analysis - Top Stolen Brands (Bar Chart)
-function renderTheftBrandChart(canvasId, topBrands) {
-  destroyChart(canvasId);
-  const ctx = document.getElementById(canvasId).getContext("2d");
-  
-  const labels = topBrands.map(b => b.brand);
-  const data = topBrands.map(b => b.count);
-
-  chartInstances[canvasId] = new Chart(ctx, {
-    type: "bar",
-    data: {
-      labels: labels,
-      datasets: [{
-        label: "Thefts",
-        data: data,
-        backgroundColor: "#1a3a5c", // Civic Blue
-        hoverBackgroundColor: "#d63031", // Turn red on hover
-        borderWidth: 0
-      }]
-    },
-    options: {
-      responsive: true,
-      maintainAspectRatio: false,
-      plugins: {
-        legend: { display: false }
-      },
-      scales: {
-        y: {
-          title: {
-            display: true,
-            text: "Reported Thefts"
-          }
+          beginAtZero: true,
+          title: { display: true, text: "Reported Thefts" }
         },
         x: {
           ticks: {
-            maxRotation: 45,
-            minRotation: 45
+            maxRotation: 40,
+            minRotation: 40
           }
         }
       }

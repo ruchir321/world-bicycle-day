@@ -1,100 +1,86 @@
-# Toronto on Two Wheels 🚲
+# Toronto on Two Wheels
 
-An interactive, data-driven civic journalism website created for **World Bicycle Day (June 3)** to explore cycling trends, ridership growth, infrastructure gaps, and theft risks in the City of Toronto.
+An interactive civic data dashboard built for **World Bicycle Day (June 3)** examining Bike Share ridership growth, ward parking disparities, live Bike Share station availability, and bicycle theft risk across the City of Toronto.
 
-The project is built entirely on public data from the **City of Toronto Open Data Portal** and the **Toronto Police Service**. It is designed for both the general biking community and data enthusiasts who want to scrutinize the source datasets.
+- **Live Demo:** [ruchir321.github.io/world-bicycle-day](https://ruchir321.github.io/world-bicycle-day/)
+- **Portfolio Case Study:** [ruchir321.github.io/projects/world-bicycle-day](https://ruchir321.github.io/projects/world-bicycle-day/)
 
----
+## Verified Snapshot Metrics (June 3, 2026)
 
-## Live Demo & Architecture
+| Metric | Verified Value | Source |
+| --- | --- | --- |
+| Bike Share annual trips (2025) | 7,800,000 | Toronto Parking Authority 2025 Review |
+| Public bicycle racks and rings | 17,137 (16,830 active; 9 unmapped to ward) | City of Toronto Street Furniture CKAN |
+| Downtown core share (Wards 10, 11, 13) | 61.0% (10,450 of 17,137) | Precomputed ward aggregation |
+| Reported bicycle thefts (TPS snapshot) | 39,969 (2014-2025 full years + 105 in 2026 YTD + 59 pre-2014) | Toronto Police Service CKAN |
+| Police recovery rate | 1.00% (401 recovered) | Toronto Police Service CKAN |
+| Afternoon peak share (12 PM to 6 PM, hours 12-17) | 32.5% (12,985 thefts) | Toronto Police Service CKAN |
+| Residential + Outside share | 68.1% (27,236 thefts: Outside 11,750, Apartment 9,818, House 5,668) | Toronto Police Service CKAN |
+| Mapped 2024-2025 theft hotspots | 4,811 intersection-offset points | Toronto Police Service CKAN |
+| Top 5 stolen named brands (cleaned codes) | Giant (3,189), Trek (2,949), Norco (1,761), CCM (1,363), Supercycle (1,285) | Normalized TPS `BIKE_MAKE` (16,564 unrecorded excluded) |
 
-The application is a single-page web app with zero framework dependencies or build steps, enabling fast loading times and clean execution.
+## Architecture and Pipeline
 
-- **Frontend Core**: Semantic HTML5, CSS3 Custom Properties, Vanilla JavaScript (ES6)
-- **Data Visualizations**: [Chart.js](https://www.chartjs.org/) via CDN (for trends, hourly, and premises breakdowns)
-- **Interactive Maps**: [Leaflet.js](https://leafletjs.com/) via CDN (for Bike Share stations, parking spots, and theft hotspots)
-- **Geospatial Processing**: A custom ray-casting Point-in-Polygon (PIP) engine written in pure Python to map theft coordinates to municipal wards without third-party GIS library dependencies.
-- **Machine Learning Layer**:
-  - *Ridership Forecasting*: Holt's Linear Exponential Smoothing (`statsmodels` / numpy) projecting Bike Share rides.
-  - *Theft Risk Engine*: Client-side Naive Bayes classifier computing conditional risk frequencies dynamically.
-  - *Anomaly Detection*: A rolling $z$-score threshold filter ($\pm 2\sigma$) flagging historically anomalous theft months.
+The site runs as a static single-page web application using vanilla JavaScript, Leaflet, and Chart.js (pinned versions with SHA-384 SRI hashes). Heavy municipal datasets are precomputed and minified in Python so the initial page loads quickly while live Bike Share availability loads asynchronously from the public GBFS feed.
 
----
+- **Precomputation pipeline (`scripts/precompute.py`)**:
+  - Fetches City Wards GeoJSON, TPS Bicycle Thefts, and Street Furniture Bicycle Parking from the Toronto Open Data CKAN API (with `--offline-rebuild` support for deterministic local rebuilds).
+  - Performs pure-Python ray-casting point-in-polygon joins to map thefts to all 25 municipal wards and compute the Infrastructure Gap Score.
+  - Normalizes legacy TPS make codes (`TR` + `TREK` -> `Trek`, `GI` + `GIANT` -> `Giant`, `NO` + `NORCO` -> `Norco`, `CC` + `CCM` -> `CCM`, `SU` + `SUPERCYCLE` -> `Supercycle`) and separates unrecorded make codes (`OT`, `OTHER`, `UK`, `UNKNOWN MAKE`).
+  - Fits Holt's Linear Exponential Smoothing for 2026-2028 Bike Share ridership projections with an 80% confidence interval.
+  - Detects 2014-2025 monthly theft anomalies via deseasonalized rolling 12-month z-scores (+/-2.0 sigma).
+  - Splits municipal parking into a 401-byte `data/parking-aggregates.json` for instant rendering and a 429 KB `data/parking-points.json` loaded lazily when the user enables individual racks or zooms to street level.
+- **Interactive Frontend**:
+  - **Unified Toronto Cycling Explorer**: Toggle ward shading (Gap Score, Rack Count, Theft Density), live Bike Share GBFS stations (filterable by e-bikes, empty docks, or availability), 2024-2025 theft hotspots with a live hour-of-day scrubber (`00:00-23:00`) and premises filter, lazy-loaded public racks, and a synchronized Ward Inspector drawer.
+  - **Explainable Naive Bayes Risk Calculator v2**: Computes Laplace-smoothed lift ratios across 17 named TPS divisions (excluding 128 NSA records), 4 hour buckets, and 7 premises types, displaying 3-factor lift bars and a one-click safer-option comparison.
 
 ## Project Structure
 
-```
+```text
 world-bicycle-day/
-├── index.html                  # Single-page HTML shell
+├── index.html                    # Semantic single-page layout with pinned SRI CDN assets
 ├── css/
-│   └── styles.css              # Custom responsive stylesheet & design tokens
+│   └── styles.css                # Responsive layout, WCAG AA palette, mobile nav, reduced motion
 ├── js/
-│   ├── main.js                 # App coordinator, scroll animations, calculator setup
-│   ├── data.js                 # CKAN API fetching & client-side aggregations
-│   ├── charts.js               # Chart.js visualization configurations
-│   ├── maps.js                 # Leaflet layer setups (GBFS, clustered thefts, ward densities)
-│   ├── ml.js                   # Naive Bayes relative risk model
-│   └── sources.js              # Reference citation registry
+│   ├── data.js                   # Snapshot loaders, lazy parking-points loader, live GBFS client
+│   ├── charts.js                 # Chart.js visualizations and hatched 2026 YTD bar renderer
+│   ├── maps.js                   # Unified ExplorerController, hour scrubber, Ward Inspector
+│   ├── ml.js                     # Explainable Naive Bayes risk model and safer-option search
+│   └── main.js                   # App coordinator, mobile nav toggle, calculator bindings
 ├── data/
-│   ├── ridership-summary.json  # Precompiled Bike Share annual totals (2015-2025)
-│   └── ml-models.json          # Precomputed ML outputs & geocoded ward aggregations
+│   ├── city-wards.geojson        # Minified 25-ward boundaries (5-decimal precision)
+│   ├── ml-models.json            # Ridership forecast, 2014-2025 anomalies, ward gap scores
+│   ├── parking-aggregates.json   # Compact ward and asset-type parking totals (401 B)
+│   ├── parking-points.json       # Lazy-loaded compact [lon, lat, typeIdx, wardNum] array (429 KB)
+│   ├── ridership-summary.json    # Annual Bike Share trips (2015-2025) with source links
+│   └── thefts-summary.json       # Cleaned theft aggregates and compact 2024-2025 map points
 ├── scripts/
-│   ├── precompute.py           # Python pipeline to fetch, geocode, and fit ML models
-│   └── inspect_wards.py        # Small debugging script for ward GeoJSON properties
-├── plan.md                     # Initial research findings & design specifications
-└── README.md                   # This document
+│   └── precompute.py             # Live CKAN + offline rebuild pipeline
+└── README.md
 ```
 
----
+## Running Locally
 
-## Setup & Running Locally
-
-The app loads datasets live from Toronto Open Data. To bypass browser CORS limits when loading local JSON files, run the app using a local web server.
-
-### 1. Launch the Web Server
-No dependencies required. Simply use Python's built-in HTTP server:
+Serve the repository over HTTP (required for local `fetch()` requests):
 
 ```bash
-# In the project root directory
 python3 -m http.server 8000
 ```
 
-Then visit [http://localhost:8000](http://localhost:8000) in your web browser.
+Open [http://localhost:8000](http://localhost:8000) in your browser.
 
-### 2. (Optional) Re-run ML Precomputation
-If you want to pull fresh data from the CKAN API, geocode all theft occurrences to current municipal wards, and fit the ridership forecasting model, re-run the precomputation pipeline:
+### Rebuilding Precomputed Data
 
-Using `uv` (fast, isolated package manager):
+Using `uv`:
+
 ```bash
-# Installs dependencies in an ephemeral venv and runs the script
-uv run --with requests --with numpy --with statsmodels python scripts/precompute.py
+# Offline rebuild and minification from existing local data/
+uv run --with numpy python3 scripts/precompute.py --offline-rebuild --snapshot-date 2026-06-03
+
+# Full live refresh from Toronto Open Data CKAN
+uv run --with requests --with numpy --with statsmodels python3 scripts/precompute.py
 ```
 
----
+## Licensing
 
-## Data Provenance & Methodology
-
-Every metric on the website is verifiable.
-
-| Metric | Source | Resource ID / Feed URL |
-|---|---|---|
-| **Bicycle Thefts** | Toronto Police Service | CKAN ID: `34e4206d-549e-4957-a0da-093d703a1c62` |
-| **Bicycle Parking** | Transportation Services | CKAN ID: `e0700d94-0c4d-4058-9354-a4b397c0b249` |
-| **Bike Share Stations** | Toronto Parking Authority | Feed: `https://tor.publicbikesystem.net/ube/gbfs/v1/en/station_information` |
-| **Bike Share Availability** | Toronto Parking Authority | Feed: `https://tor.publicbikesystem.net/ube/gbfs/v1/en/station_status` |
-| **Municipal Wards** | City Clerk's Office | CKAN ID: `5e7a8234-f805-43ac-820f-03d7c360b588` |
-| **Ridership Totals** | Toronto Parking Authority | Sourced from 2025 Year in Review & TPA Business Summaries |
-
-### Key Aggregations & Formulas
-1. **Infrastructure Score**:
-   $$\text{Gap Score} = \text{Normalized}\left(\frac{\text{Thefts in Ward}}{\text{Parking Racks in Ward}}\right)$$
-   A positive score indicates high security relative to incident rates, while negative scores identify capital upgrade priorities.
-2. **Naive Bayes Relative Risk**:
-   $$P(\text{Theft} \mid \text{Division}, \text{Hour}, \text{Premises}) \propto P(\text{Division} \mid \text{Theft}) \times P(\text{Hour} \mid \text{Theft}) \times P(\text{Premises} \mid \text{Theft})$$
-   We normalize this product relative to the average incident likelihood to output a 1-10 relative risk indicator.
-
----
-
-## Open Government Licensing
-All datasets are published under the **Open Government Licence – Ontario** or the **City of Toronto Open Data License**.
-This project is an independent civic information dashboard and does not represent the official opinions of the City of Toronto, the Toronto Parking Authority, or the Toronto Police Service.
+All municipal datasets are published under the **Open Government Licence (Ontario)** and the **City of Toronto Open Data License**. This project is an independent civic dashboard and is unaffiliated with the City of Toronto, the Toronto Parking Authority, or the Toronto Police Service.
